@@ -1,21 +1,21 @@
 import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
-import { getDb } from './_db.js';
+import { getDb, dbErrorResponse } from './_db.js';
+import { setSessionCookie, signSession } from './_auth.js';
 
-const COOKIE_NAME = 'numidai_session';
-const SESSION_HOURS = 12;
+// A real bcrypt hash of a random value, so a login for an unknown username
+// costs the same as one for a known username (no timing difference).
+const DUMMY_HASH = bcrypt.hashSync(`dummy-${Math.random()}`, 10);
 
-function setSessionCookie(res, token) {
-  const maxAge = SESSION_HOURS * 60 * 60;
-  const parts = [
-    `${COOKIE_NAME}=${token}`,
-    'Path=/',
-    'HttpOnly',
-    'Secure',
-    'SameSite=Strict',
-    `Max-Age=${maxAge}`
-  ];
-  res.setHeader('Set-Cookie', parts.join('; '));
+/* Optional fallback admin from environment variables, for when the `admins`
+   collection has not been seeded yet. ADMIN_PASSWORD_HASH must be a bcrypt
+   hash (generate it with `npm run hash-password`), never a plain password. */
+function envAdmin(username) {
+  const envUser = process.env.ADMIN_USERNAME;
+  const envHash = process.env.ADMIN_PASSWORD_HASH;
+  if (envUser && envHash && envUser === username) {
+    return { username: envUser, passwordHash: envHash };
+  }
+  return null;
 }
 
 export default async function handler(req, res) {
@@ -24,39 +24,45 @@ export default async function handler(req, res) {
     return;
   }
 
-  const jwtSecret = process.env.JWT_SECRET;
-  if (!jwtSecret) {
-    res.status(500).json({ error: 'Server misconfigured' });
+  if (!process.env.JWT_SECRET) {
+    console.error('login: JWT_SECRET is not set');
+    res.status(500).json({ error: 'Server misconfigured: session secret not set' });
     return;
   }
 
-  const { username, password } = req.body || {};
+  const body = req.body || {};
+  const username = typeof body.username === 'string' ? body.username.trim() : '';
+  const password = typeof body.password === 'string' ? body.password : '';
   if (!username || !password) {
     res.status(400).json({ error: 'Username and password are required' });
     return;
   }
 
+  let admin;
   try {
     const db = await getDb();
-    const admin = await db.collection('admins').findOne({ username });
+    admin = await db.collection('admins').findOne({ username });
+  } catch (err) {
+    // If the database is down but an env admin is configured, still allow
+    // that admin in, so the dashboard can at least report the DB problem.
+    admin = envAdmin(username);
+    if (!admin) {
+      dbErrorResponse(res, err, 'login');
+      return;
+    }
+  }
+  if (!admin) admin = envAdmin(username);
 
-    // Constant-shape response whether the user exists or not, to avoid
-    // leaking which usernames are valid via timing/response differences.
-    const hash = admin?.passwordHash || '$2a$10$invalidsaltinvalidsaltinvalidsaltinvalidsal';
-    const ok = await bcrypt.compare(password, hash);
-
+  try {
+    const ok = await bcrypt.compare(password, admin?.passwordHash || DUMMY_HASH);
     if (!admin || !ok) {
       res.status(401).json({ error: 'Invalid username or password' });
       return;
     }
-
-    const token = jwt.sign({ sub: admin.username, role: 'admin' }, jwtSecret, {
-      expiresIn: `${SESSION_HOURS}h`
-    });
-    setSessionCookie(res, token);
+    setSessionCookie(res, signSession(admin.username));
     res.status(200).json({ ok: true, username: admin.username });
   } catch (err) {
-    console.error('login error', err);
+    console.error('login error', err?.name, err?.message);
     res.status(500).json({ error: 'Internal error' });
   }
 }

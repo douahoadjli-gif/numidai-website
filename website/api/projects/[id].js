@@ -1,5 +1,5 @@
 import { ObjectId } from 'mongodb';
-import { getDb } from '../_db.js';
+import { getDb, dbErrorResponse } from '../_db.js';
 import { requireAdmin } from '../_auth.js';
 
 const VALID_STATUSES = new Set([
@@ -35,10 +35,16 @@ export default async function handler(req, res) {
     return;
   }
 
-  const db = await getDb();
-  const result = await db
-    .collection('projects')
-    .updateOne({ _id: new ObjectId(id) }, { $set: { status } });
+  let result;
+  try {
+    const db = await getDb();
+    result = await db
+      .collection('projects')
+      .updateOne({ _id: new ObjectId(id) }, { $set: { status, updated_at: new Date() } });
+  } catch (err) {
+    dbErrorResponse(res, err, 'projects:update');
+    return;
+  }
 
   if (result.matchedCount === 0) {
     res.status(404).json({ error: 'Project not found' });
