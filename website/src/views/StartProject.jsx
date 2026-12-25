@@ -215,17 +215,7 @@ export default function StartProject({ lang }) {
               disabled={phase === 'submitting'}
               onClick={submit}
             >
-              {phase === 'submitting' ? (
-                <>
-                  <span className="spinner" aria-hidden /> {copy.submitting}
-                </>
-              ) : (
-                copy.submit
-              )}
-            </button>
-          )}
-        </div>
-      </div>
+             {copy.submit}
     </section>
   );
 }
