@@ -5,6 +5,7 @@ import Lenis from 'lenis';
 gsap.registerPlugin(ScrollTrigger);
 
 let lenis = null;
+let lenisTick = null; // the gsap ticker callback, kept so teardown can remove it
 let bgVideo = null;
 let mainScrub = null;
 const cleanupFns = [];
@@ -38,6 +39,7 @@ function applyScrubClass(on) {
 
 function initLenis() {
   if (prefersReducedMotion) return null;
+  if (lenis) return lenis; // already running (e.g. language switch)
   lenis = new Lenis({
     duration: 1.15,
     smoothWheel: true,
@@ -46,7 +48,13 @@ function initLenis() {
   });
 
   lenis.on('scroll', ScrollTrigger.update);
-  gsap.ticker.add((time) => lenis.raf(time * 1000));
+  // Named callback: teardownMotion() must remove it, otherwise the ticker keeps
+  // calling lenis.raf() after lenis is set to null and floods the console with
+  // "Cannot read properties of null (reading 'raf')" (seen Dec 25, 2026).
+  lenisTick = (time) => {
+    if (lenis) lenis.raf(time * 1000);
+  };
+  gsap.ticker.add(lenisTick);
   gsap.ticker.lagSmoothing(0);
   return lenis;
 }
@@ -215,6 +223,10 @@ export function teardownMotion() {
   cleanupFns.length = 0;
   if (mainScrub) mainScrub.kill();
   ScrollTrigger.getAll().forEach((st) => st.kill());
+  if (lenisTick) {
+    gsap.ticker.remove(lenisTick);
+    lenisTick = null;
+  }
   if (lenis) {
     lenis.destroy();
     lenis = null;

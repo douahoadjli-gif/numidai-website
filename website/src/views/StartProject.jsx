@@ -206,7 +206,7 @@ export default function StartProject({ lang }) {
           )}
           {step < steps.length - 1 ? (
             <button type="button" className="btn btn--primary" onClick={() => go(1)}>
-              {copy.next} <span aria-hidden>→</span>
+              <span>{copy.next}</span> <span aria-hidden="true">→</span>
             </button>
           ) : (
             <button
@@ -215,7 +215,20 @@ export default function StartProject({ lang }) {
               disabled={phase === 'submitting'}
               onClick={submit}
             >
-             {copy.submit}
-    </button>
+              {/* Each state is its own keyed <span>: React swaps whole elements instead of
+                  bare text nodes, so browser auto-translation (which rewrites text nodes)
+                  can no longer make React crash with "removeChild ... not a child". */}
+              {phase === 'submitting' ? (
+                <span key="submitting" className="btn-label">
+                  <span className="spinner" aria-hidden="true" /> <span>{copy.submitting}</span>
+                </span>
+              ) : (
+                <span key="submit" className="btn-label">{copy.submit}</span>
+              )}
+            </button>
+          )}
+        </div>
+      </div>
+    </section>
   );
 }
