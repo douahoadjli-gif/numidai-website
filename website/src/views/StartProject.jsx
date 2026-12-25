@@ -216,6 +216,6 @@ export default function StartProject({ lang }) {
               onClick={submit}
             >
              {copy.submit}
-    </section>
+    </button>
   );
 }
